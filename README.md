@@ -355,6 +355,4 @@ zapisywalny. GUI sprawdza to przed startem analizy i pokazuje czytelny
 komunikat zamiast się wywalać — jeśli mimo to się to zdarzy, zmień folder
 wynikowy na coś w swoim folderze domowym.
 
-## Licencja
 
-Repozytorium jest na razie prywatne i nie ma jeszcze licencji.
