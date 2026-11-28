@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.pytest_cache/
+.coverage
+
+# PyInstaller build output
+build/
+dist/
+
+# Runtime output, not source
+output/
+test_data/
+
+# Thesis materials, kept outside the repository
+praca_materialy/

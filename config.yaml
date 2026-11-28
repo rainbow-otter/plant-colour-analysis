@@ -1,0 +1,203 @@
+# =============================================================================
+# Plant Color Analysis - configuration
+# =============================================================================
+
+# paths
+input_folder: ./test_data
+output_folder: ./output
+
+# -----------------------------------------------------------------------------
+# Color reference chart
+# -----------------------------------------------------------------------------
+# `patches` is the single source of truth for the chart layout: it defines
+# which grid cells contain a color patch, what color is expected there, and
+# how that patch should be weighted / used during color correction.
+#
+# row/col: 0-indexed position in the grid_rows x grid_cols grid
+# label:   short, unique name (used for logging and to identify the
+#          white-balance reference patch)
+# rgb:     expected/reference color of the patch (0-255 RGB), as measured
+#          on a properly lit, unedited reference photo
+# weight:  (optional) importance of this patch when fitting the color
+#          correction matrix. Higher = more influence. Default: 1.0
+# role:    (optional) "white_reference" marks the patch used for the
+#          initial white-balance gain calculation. Exactly one patch
+#          should have this role.
+color_chart:
+  grid_rows: 4
+  grid_cols: 5
+
+  # physical side length of the (square) chart, cm — used to derive a
+  # cm-per-pixel scale for the `scale.mode: auto` calibration below
+  chart_size_cm: 5.8
+
+  detection:
+    # minimum chart area as a percent of total image area
+    min_area_percent: 5.0
+    # margin trimmed off the detected chart bounding box, as a percent of
+    # its width/height
+    margin_percent: 3.0
+    # HSV thresholds used to find the chart's bright, low-saturation white card.
+    # No single brightness threshold works for every photo:
+    #  - bright/uniform background (e.g. cherry kontr IMG_9571-9579, tabletop
+    #    V~189 vs. card V~246): needs a HIGH threshold (~210) or the
+    #    background merges with the card into one non-rectangular blob.
+    #  - unevenly lit / partly shadowed card on a dark background (e.g.
+    #    IMG_0648): needs a LOW threshold, or the shadowed part of the card
+    #    drops out and the card is no longer one rectangular blob.
+    # So detection tries every threshold in `v_sweep` and keeps the
+    # best-scoring rectangular, colorful candidate. Leave `v_sweep` out to
+    # derive it from `v_min` (v_min, v_min-20, ... down to 90).
+    hsv_white:
+      v_min: 210
+      v_sweep: [210, 190, 170, 150, 130, 110, 90]
+      s_max: 60
+
+  patches:
+    - {row: 0, col: 0, label: red,         rgb: [235, 60, 60],   weight: 20.0}
+    - {row: 0, col: 2, label: green,       rgb: [40, 170, 85],   weight: 20.0}
+    - {row: 0, col: 4, label: blue,        rgb: [70, 95, 170],   weight: 20.0}
+    - {row: 1, col: 1, label: black,       rgb: [85, 85, 85],    weight: 40.0}
+    - {row: 1, col: 3, label: brown,       rgb: [120, 75, 70]}
+    - {row: 2, col: 0, label: cyan,        rgb: [0, 150, 205]}
+    - {row: 2, col: 2, label: pink,        rgb: [225, 60, 130]}
+    - {row: 2, col: 4, label: yellow,      rgb: [235, 230, 50]}
+    - {row: 3, col: 1, label: light_green, rgb: [135, 170, 65]}
+    - {row: 3, col: 3, label: orange,      rgb: [245, 140, 70],  weight: 20.0}
+    - {row: 3, col: 4, label: white,       rgb: [220, 225, 230], weight: 20.0, role: white_reference}
+
+# -----------------------------------------------------------------------------
+# Physical scale (pixels -> cm), derived from the color chart
+# -----------------------------------------------------------------------------
+scale:
+  # auto: derive cm_per_pixel per-image from the detected chart's pixel size
+  #       vs. color_chart.chart_size_cm (falls back to blank/None for images
+  #       where the chart wasn't detected).
+  # manual: always use manual_cm_per_pixel below instead of per-image detection.
+  mode: auto
+  manual_cm_per_pixel: null
+
+# -----------------------------------------------------------------------------
+# Color normalization / correction (CCM)
+# -----------------------------------------------------------------------------
+normalization:
+  # master on/off switch for color correction (e.g. the GUI checkbox)
+  enabled: true
+  # Applied AFTER color correction. 1.0 = off. Higher = brighter and lower
+  # contrast: the white reference patch is first scaled to 255, then a gamma
+  # (x ** 1/boost) lifts shadows without clipping highlights. Raise it if
+  # dark photos come out too dark to threshold; 1.2-1.6 is a sensible range.
+  brightness_boost: 1.2
+  fallback_method: none
+  # weight assigned to patches that don't specify their own `weight` above
+  default_weight: 1.0
+  # ridge-regression stabilization term for the 3x4 correction matrix.
+  # Higher = more conservative / less prone to overfitting noisy patches.
+  ridge_alpha: 1.0
+  # Above this self-consistency error, the fitted correction is rejected and
+  # the uncorrected image is used instead of applying it anyway. Calibrated
+  # against real photos: a studio-perfect chart fits in the low single
+  # digits, an ordinary real handheld photo with correctly-read patches
+  # typically lands around 30-70 (real lighting/texture/camera color
+  # science — nothing wrong), and a genuinely broken read (bad chart
+  # alignment, or a badly over/under-exposed chart) has been observed well
+  # over 100. Raise this if legitimate photos are getting their correction
+  # skipped; lower it to be more cautious.
+  max_correction_error: 80.0
+
+# -----------------------------------------------------------------------------
+# Uncertainty of the plant area (see src/uncertainty.py)
+# -----------------------------------------------------------------------------
+uncertainty:
+  # chart edge detection error, px (standard uncertainty of the chart side in px)
+  chart_edge_px: 1.0
+  # physical tolerance of the chart side, cm (half width, rectangular)
+  chart_tolerance_cm: 0.05
+  # relative standard uncertainty of segmentation; 0.037 = 3.7%, estimated on
+  # 5 photos vs. an independent reference segmentation (mean +3.6%, sd 1.0%)
+  segmentation_rel_u: 0.037
+  # The chart lies on the table, the rosette is above it -> the area measured
+  # in the chart's plane is overestimated by (D / (D - h))^2. Set both to
+  # null to skip the correction.
+  # D: from the uncropped photo (26 mm-equivalent lens, card width in px) = ~51 cm.
+  # h: pot height 78 mm (measured); leaves lie roughly at rim level, +-1.5 cm.
+  # Cross-check: pot rim 69 mm wide = ~505 px vs. card scale -> h ~ 6.6 cm.
+  camera_distance_cm: 51.0            # camera -> chart plane
+  camera_distance_half_width_cm: 5.0
+  object_height_cm: 7.8               # leaves above the chart plane
+  object_height_half_width_cm: 1.5
+  coverage_factor: 2.0                # U = k * u_c
+
+# plant segmentation
+segmentation:
+  method: hsv
+  # green hsv range to find the plant
+  hsv_green:
+    h_min: 35
+    h_max: 90
+    s_min: 60
+    v_min: 40
+
+  # min plant area
+  min_area: 500
+
+  # soil/plant decision thresholds used by segment() (a pixel must have
+  # chroma >= chroma_min OR saturation >= saturation_min, and value >= value_min)
+  chroma_min: 22        # CIELAB chroma, 0-255 scale
+  saturation_min: 45    # HSV saturation, 0-255
+  value_min: 40         # HSV value, 0-255 (rejects near-black pixels)
+
+  # exclude pot - crop bottom percent
+  exclude_bottom_percent: 0
+
+  morphology:
+    kernel_size: 7
+    iterations: 3
+
+# output settings
+output:
+  debug: false
+  plant_format: png
+  save_normalized: true
+
+  # which columns to write to data.csv, and in what order (see
+  # src/exporter.py:AVAILABLE_CSV_COLUMNS for the full list of keys).
+  # Empty/absent = write every known column.
+  csv_columns:
+    - filename
+    - width_px
+    - height_px
+    - width_cm
+    - height_cm
+    - mean_r
+    - mean_g
+    - mean_b
+    - median_r
+    - median_g
+    - median_b
+    - std_r
+    - std_g
+    - std_b
+    - mean_l
+    - mean_a
+    - mean_b_lab
+    - plant_area_px
+    - plant_area_cm2
+    - plant_area_cm2_corrected
+    - plant_area_u_cm2
+    - plant_area_U_cm2
+    - plant_area_U_rel_pct
+    - u_scale_pct
+    - u_segmentation_pct
+    - u_height_pct
+    - height_correction_applied
+    - plant_width_cm
+    - plant_height_cm
+    - cm_per_pixel
+    - chart_detected
+    - color_correction_applied
+    - color_correction_error
+
+processing:
+  show_progress: true
+  skip_existing: false

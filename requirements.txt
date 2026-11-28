@@ -1,0 +1,7 @@
+customtkinter==6.0.0
+opencv-python==5.0.0.93
+numpy>=2.2.6,<3.0
+PyYAML==6.0.3
+pandas==2.3.3
+tqdm==4.69.0
+pillow==12.3.0
